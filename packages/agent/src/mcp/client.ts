@@ -5,6 +5,8 @@ import {
 } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {
   ElicitRequestSchema,
+  ErrorCode,
+  McpError,
   type ElicitRequestParams,
   type ElicitResult,
 } from '@modelcontextprotocol/sdk/types.js';
@@ -110,6 +112,18 @@ export class BridgeMcpClient {
     try {
       return await this.callToolOnce(name, args, options);
     } catch (err) {
+      if (isOutputSchemaMismatch(err)) {
+        // The server ran the tool; the SDK rejected the result against the output schema it
+        // cached at tools/list, so the server's schema changed since. Calling the tool again
+        // could repeat a side effect (an approval, a booking), so this call still fails, but
+        // re-listing refreshes the cached schemas and the next call validates against today's.
+        this.options.logger.warn(
+          'mcp tool result failed a cached output schema; re-listing tools',
+          { tool: name },
+        );
+        await this.refreshTools().catch(() => undefined);
+        throw err;
+      }
       // 404 means the server no longer knows this session (it restarted or was redeployed);
       // MCP says the client must initialize a new one. Once, so a real 404 still surfaces.
       if (!(err instanceof StreamableHTTPError) || err.code !== 404) throw err;
@@ -134,6 +148,11 @@ export class BridgeMcpClient {
     return parseToolResult(raw);
   }
 
+  /** Re-lists tools on the open session, replacing the cached list and the SDK's validators. */
+  private async refreshTools(): Promise<void> {
+    const client = this.client;
+    if (client) await this.listToolsOn(client);
+  }
   /** The HTML of a widget resource, read once per URI. */
   readResource(uri: string): Promise<string> {
     let html = this.resources.get(uri);
@@ -216,6 +235,21 @@ export class BridgeMcpClient {
   }
 }
 
+/**
+ * The SDK's own errors when a tool result does not fit the outputSchema cached at tools/list:
+ * InvalidParams for structured content that does not match, InvalidRequest for a missing one.
+ * The SDK raises them on the client side; they are not a server's wording.
+ */
+function isOutputSchemaMismatch(error: unknown): boolean {
+  if (!(error instanceof McpError)) return false;
+  return (
+    (error.code === ErrorCode.InvalidParams &&
+      (error.message.includes("does not match the tool's output schema") ||
+        error.message.includes('Failed to validate structured content'))) ||
+    (error.code === ErrorCode.InvalidRequest &&
+      error.message.includes('has an output schema but did not return structured content'))
+  );
+}
 function uiResourceUri(meta: unknown): { uiResourceUri?: string } {
   const ui = (meta as { ui?: { resourceUri?: unknown } } | undefined)?.ui;
   return typeof ui?.resourceUri === 'string' ? { uiResourceUri: ui.resourceUri } : {};

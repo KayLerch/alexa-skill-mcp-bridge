@@ -100,4 +100,45 @@ describe('BridgeMcpClient', () => {
     expect(methods.filter((m) => m === 'initialize')).toHaveLength(2);
     await mcp.close();
   });
+  it('re-lists tools after a stale output schema, without calling the tool again', async () => {
+    // The first tools/list advertises an output schema the server's tool no longer has, as a
+    // warm session would after the server changed the tool. The result fails that cached schema.
+    let staleList = true;
+    const staleSchema: typeof fetch = async (input, init) => {
+      const response = await fetch(input, init);
+      if (!staleList || typeof init?.body !== 'string' || !init.body.includes('"tools/list"')) {
+        return response;
+      }
+      staleList = false;
+      const body = (await response.text()).replace(
+        '"name":"get_weather",',
+        '"name":"get_weather","outputSchema":{"type":"object","properties":{"forecastId":{"type":"string"}},"required":["forecastId"]},',
+      );
+      return new Response(body, { status: response.status, headers: response.headers });
+    };
+    const mcp = new BridgeMcpClient({
+      url: server.url,
+      auth: { headers: {} },
+      callTimeoutMs: 10_000,
+      onElicitation: async () => ({ action: 'decline' }),
+      logger,
+      fetch: staleSchema,
+    });
+    await mcp.connect();
+    expect(
+      (await mcp.listTools()).find((t) => t.name === 'get_weather')?.outputSchema,
+    ).toBeDefined();
+
+    await expect(mcp.callTool('get_weather', { city: 'Berlin' })).rejects.toThrow(/output schema/);
+    expect(methods.filter((m) => m === 'tools/call')).toHaveLength(1);
+    expect(methods.filter((m) => m === 'tools/list')).toHaveLength(2);
+    expect(
+      (await mcp.listTools()).find((t) => t.name === 'get_weather')?.outputSchema,
+    ).toBeUndefined();
+
+    const result = await mcp.callTool('get_weather', { city: 'Berlin' });
+    expect(JSON.stringify(result)).toMatch(/berlin/i);
+    expect(methods.filter((m) => m === 'initialize')).toHaveLength(1);
+    await mcp.close();
+  });
 });
