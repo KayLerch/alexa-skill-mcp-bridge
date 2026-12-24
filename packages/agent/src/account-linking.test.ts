@@ -186,17 +186,22 @@ describe('account-linked token', () => {
     await warm.send({ type: 'warmup' }, token);
     expect(await warm.session.ready({ actorId: 'a', locale: 'en-US' }, 5000)).toBe('failed');
     expect(failure(warm.lines, 'warm-up failed')).toMatchObject(expected);
+    await warm.session.close();
 
     const calls = harness([weather('Berlin'), { text: 'That did not work.' }]);
-    await calls.send({ type: 'warmup' }, token);
-    expect(await calls.session.ready({ actorId: 'a', locale: 'en-US' }, 5000)).toBe('ready');
-    echo = (s) => s.method === 'tools/call';
-    await calls.send({ type: 'turn', utterance: { text: 'weather in Berlin' } }, token);
-    expect(failure(calls.lines, 'tool call failed')).toMatchObject(expected);
-    await calls.send({ type: 'tool', tool: 'get_weather', arguments: { city: 'Berlin' } }, token);
-    expect(failure(calls.lines, 'direct tool call failed')).toMatchObject(expected);
+    try {
+      await calls.send({ type: 'warmup' }, token);
+      expect(await calls.session.ready({ actorId: 'a', locale: 'en-US' }, 5000)).toBe('ready');
+      echo = (s) => s.method === 'tools/call';
+      await calls.send({ type: 'turn', utterance: { text: 'weather in Berlin' } }, token);
+      expect(failure(calls.lines, 'tool call failed')).toMatchObject(expected);
+      await calls.send({ type: 'tool', tool: 'get_weather', arguments: { city: 'Berlin' } }, token);
+      expect(failure(calls.lines, 'direct tool call failed')).toMatchObject(expected);
 
-    expect([...warm.lines, ...calls.lines].join('\n')).not.toContain(token);
+      expect([...warm.lines, ...calls.lines].join('\n')).not.toContain(token);
+    } finally {
+      await calls.session.close();
+    }
   });
 
   it('sends the current invocation’s token on every request, a refreshed one included', async () => {

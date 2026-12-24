@@ -69,17 +69,22 @@ const logger = createLogger(
         level: string;
         msg: string;
         errorMessage?: string;
+        errorName?: string;
+        errorCode?: string | number;
+        causeCode?: string;
         tool?: string;
         elapsedMs?: number;
       };
       if (event.msg === 'visual rendered') lastRenderMs = event.elapsedMs;
       if (!debug && event.level === 'info') return;
-      const detail = event.errorMessage
-        ? `: ${event.errorMessage}`
-        : event.tool
-          ? ` (${event.tool})`
-          : '';
-      stderr.write(`  [${event.level}] ${event.msg}${detail}\n`);
+      // An MCP error comes without its message (D76): its name and code stand in.
+      const error =
+        event.errorMessage ??
+        [event.errorName, event.errorCode, event.causeCode]
+          .filter((part) => part !== undefined)
+          .join(' ');
+      const tool = event.tool ? ` (${event.tool})` : '';
+      stderr.write(`  [${event.level}] ${event.msg}${tool}${error ? `: ${error}` : ''}\n`);
     },
   },
 );
