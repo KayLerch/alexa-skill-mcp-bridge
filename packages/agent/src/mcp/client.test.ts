@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   startHotelsWeatherServer,
   type HotelsWeatherServerHandle,
@@ -100,16 +100,24 @@ describe('BridgeMcpClient', () => {
     expect(methods.filter((m) => m === 'initialize')).toHaveLength(2);
     await mcp.close();
   });
-  it('re-lists tools after a stale output schema, without calling the tool again', async () => {
+
+  it('re-lists tools in the background after a stale output schema, without calling the tool again', async () => {
     // The first tools/list advertises an output schema the server's tool no longer has, as a
     // warm session would after the server changed the tool. The result fails that cached schema.
-    let staleList = true;
+    // The second tools/list is held back: a slow server must not delay the failure.
+    let lists = 0;
+    let releaseRelist = (): void => undefined;
+    const relistHeld = new Promise<void>((resolve) => (releaseRelist = resolve));
     const staleSchema: typeof fetch = async (input, init) => {
-      const response = await fetch(input, init);
-      if (!staleList || typeof init?.body !== 'string' || !init.body.includes('"tools/list"')) {
-        return response;
+      if (typeof init?.body !== 'string' || !init.body.includes('"tools/list"')) {
+        return fetch(input, init);
       }
-      staleList = false;
+      lists += 1;
+      if (lists > 1) {
+        await relistHeld;
+        return fetch(input, init);
+      }
+      const response = await fetch(input, init);
       const body = (await response.text()).replace(
         '"name":"get_weather",',
         '"name":"get_weather","outputSchema":{"type":"object","properties":{"forecastId":{"type":"string"}},"required":["forecastId"]},',
@@ -131,10 +139,15 @@ describe('BridgeMcpClient', () => {
 
     await expect(mcp.callTool('get_weather', { city: 'Berlin' })).rejects.toThrow(/output schema/);
     expect(methods.filter((m) => m === 'tools/call')).toHaveLength(1);
+    await vi.waitFor(() => expect(lists).toBe(2));
+    expect(methods.filter((m) => m === 'tools/list')).toHaveLength(1);
+
+    releaseRelist();
+    await vi.waitFor(async () => {
+      const tools = await mcp.listTools();
+      expect(tools.find((t) => t.name === 'get_weather')?.outputSchema).toBeUndefined();
+    });
     expect(methods.filter((m) => m === 'tools/list')).toHaveLength(2);
-    expect(
-      (await mcp.listTools()).find((t) => t.name === 'get_weather')?.outputSchema,
-    ).toBeUndefined();
 
     const result = await mcp.callTool('get_weather', { city: 'Berlin' });
     expect(JSON.stringify(result)).toMatch(/berlin/i);

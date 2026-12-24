@@ -11,7 +11,7 @@ import {
   type ElicitResult,
 } from '@modelcontextprotocol/sdk/types.js';
 import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js';
-import type { Logger } from '@alexa-mcp-bridge/core';
+import { errorFields, type Logger } from '@alexa-mcp-bridge/core';
 import type { McpAuth } from './auth.js';
 import { parseWidgetResource } from './resource.js';
 import { parseToolResult, type McpToolResult } from './result.js';
@@ -56,11 +56,15 @@ export interface BridgeMcpClientOptions {
   fetch?: FetchLike;
 }
 
+/** Upper bound for the background re-list after a schema mismatch; the SDK's default is 60 s. */
+const RELIST_TIMEOUT_MS = 5_000;
+
 export class BridgeMcpClient {
   private client?: Client;
   private info?: McpServerInfo;
   private tools?: McpToolDefinition[];
   private connecting?: Promise<McpServerInfo>;
+  private relisting = false;
   /**
    * Widget HTML by `ui://` URI, kept for the container's life (D54): a widget is a static file
    * (servers put a content hash in the URI), so it survives reconnects. A failed read is dropped.
@@ -92,16 +96,21 @@ export class BridgeMcpClient {
     return this.listToolsOn(await this.ensureClient());
   }
 
-  private async listToolsOn(client: Client): Promise<McpToolDefinition[]> {
-    const result = await client.listTools();
-    this.tools = result.tools.map((t) => ({
+  private async listToolsOn(
+    client: Client,
+    options?: { timeout: number },
+  ): Promise<McpToolDefinition[]> {
+    const result = await client.listTools(undefined, options);
+    const tools = result.tools.map((t) => ({
       name: t.name,
       ...(t.description ? { description: t.description } : {}),
       inputSchema: t.inputSchema as Record<string, unknown>,
       ...(t.outputSchema ? { outputSchema: t.outputSchema as Record<string, unknown> } : {}),
       ...uiResourceUri(t._meta),
     }));
-    return this.tools;
+    // A background re-list can finish after a reconnect; the new session's list stands.
+    if (this.client === client) this.tools = tools;
+    return tools;
   }
 
   async callTool(
@@ -116,12 +125,13 @@ export class BridgeMcpClient {
         // The server ran the tool; the SDK rejected the result against the output schema it
         // cached at tools/list, so the server's schema changed since. Calling the tool again
         // could repeat a side effect (an approval, a booking), so this call still fails, but
-        // re-listing refreshes the cached schemas and the next call validates against today's.
+        // re-listing refreshes the cached schemas and later calls validate against today's.
+        // Not awaited: the failure must reach the user inside the turn budget.
         this.options.logger.warn(
           'mcp tool result failed a cached output schema; re-listing tools',
           { tool: name },
         );
-        await this.refreshTools().catch(() => undefined);
+        void this.relistTools();
         throw err;
       }
       // 404 means the server no longer knows this session (it restarted or was redeployed);
@@ -148,11 +158,24 @@ export class BridgeMcpClient {
     return parseToolResult(raw);
   }
 
-  /** Re-lists tools on the open session, replacing the cached list and the SDK's validators. */
-  private async refreshTools(): Promise<void> {
+  /**
+   * Re-lists tools on the open session, replacing the cached list and the SDK's validators.
+   * Never rejects. Known limit: the SDK keeps the first validator it compiled for a schema `$id`,
+   * so a schema that changed under the same `$id` stays stale until the session is reopened.
+   */
+  private async relistTools(): Promise<void> {
     const client = this.client;
-    if (client) await this.listToolsOn(client);
+    if (!client || this.relisting) return;
+    this.relisting = true;
+    try {
+      await this.listToolsOn(client, { timeout: RELIST_TIMEOUT_MS });
+    } catch (err) {
+      this.options.logger.warn('mcp tool re-list failed', errorFields(err));
+    } finally {
+      this.relisting = false;
+    }
   }
+
   /** The HTML of a widget resource, read once per URI. */
   readResource(uri: string): Promise<string> {
     let html = this.resources.get(uri);
@@ -250,6 +273,7 @@ function isOutputSchemaMismatch(error: unknown): boolean {
       error.message.includes('has an output schema but did not return structured content'))
   );
 }
+
 function uiResourceUri(meta: unknown): { uiResourceUri?: string } {
   const ui = (meta as { ui?: { resourceUri?: unknown } } | undefined)?.ui;
   return typeof ui?.resourceUri === 'string' ? { uiResourceUri: ui.resourceUri } : {};
