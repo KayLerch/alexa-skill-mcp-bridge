@@ -13,6 +13,7 @@ import {
 import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { Logger } from '@alexa-mcp-bridge/core';
 import type { McpAuth } from './auth.js';
+import { mcpErrorFields } from './errors.js';
 import { parseWidgetResource } from './resource.js';
 import { parseToolResult, type McpToolResult } from './result.js';
 import { alexaPlusVersionWarning, requireProtocolVersion } from './version.js';
@@ -170,14 +171,7 @@ export class BridgeMcpClient {
     try {
       await this.listToolsOn(client, { timeout: RELIST_TIMEOUT_MS });
     } catch (err) {
-      // Name and code only: the SDK puts the server's response body in the message, and a body
-      // can echo the token.
-      this.options.logger.warn('mcp tool re-list failed', {
-        errorName: err instanceof Error ? err.name : 'unknown',
-        ...(err instanceof McpError || err instanceof StreamableHTTPError
-          ? { errorCode: err.code }
-          : {}),
-      });
+      this.options.logger.warn('mcp tool re-list failed', mcpErrorFields(err));
     } finally {
       this.relisting = false;
     }

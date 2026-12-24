@@ -10,9 +10,10 @@ import {
   type ToolStreamGenerator,
 } from '@strands-agents/sdk';
 import { z } from 'zod';
-import { errorFields, questionExpectsSchema, type Logger } from '@alexa-mcp-bridge/core';
+import { questionExpectsSchema, type Logger } from '@alexa-mcp-bridge/core';
 import { isUnauthorized } from '../mcp/auth.js';
 import type { BridgeMcpClient, McpToolDefinition } from '../mcp/client.js';
+import { mcpErrorFields } from '../mcp/errors.js';
 import { toolResultText, type McpToolResult } from '../mcp/result.js';
 import type { QuestionQueue } from '../elicitation/queue.js';
 import { loadPrompt } from './prompt.js';
@@ -258,7 +259,7 @@ export class BridgeMcpTool extends Tool {
           content: [new TextBlock('The user needs to link their account first.')],
         });
       }
-      this.logger.warn('tool call failed', { tool: this.name, ...errorFields(err) });
+      this.logger.warn('tool call failed', { tool: this.name, ...mcpErrorFields(err) });
       return new ToolResultBlock({
         toolUseId,
         status: 'error',
