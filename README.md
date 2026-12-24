@@ -289,6 +289,7 @@ Pull requests that landed, with thanks:
 
 - [@Osiyomeoh](https://github.com/Osiyomeoh): never speak a model's inline reasoning; one runtime session per user **and** runtime version, so a deploy reaches users at their next turn; a generator fix so no slot name is bound to two types.
 - [@Raul99Alejandro](https://github.com/Raul99Alejandro): open a new MCP session when the server answers 404, which is what the MCP spec asks of a client after the server restarts.
+- [@memetcircus](https://github.com/memetcircus): re-list the tools when a result fails an output schema the server has changed since, without calling the tool a second time.
 
 [CONTRIBUTING.md](CONTRIBUTING.md) has the loop; [AGENTS.md](AGENTS.md) has the house rules.
 
