@@ -1,24 +1,27 @@
-import { StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { OAuthError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
-import { McpError } from '@modelcontextprotocol/sdk/types.js';
-import { errorFields, type LogFields } from '@alexa-mcp-bridge/core';
+import type { LogFields } from '@alexa-mcp-bridge/core';
 
 /**
- * Log fields for an error from an MCP request. The SDK builds these four errors from what the
- * server sent, and a server or a proxy can echo the token there, so only the name and the code
- * (an HTTP status or a JSON-RPC code) are logged, without message or stack (D76). Any other
- * error is raised on this side (an unreachable host, an unsupported protocol version) and keeps
- * its message, plus the network error code Node's fetch hides in `cause`.
+ * Log fields for an error from an MCP request, without its message (D76). The SDK puts what the
+ * server sent into many messages (a response body, a JSON-RPC error, a schema reference), and a
+ * server or a proxy can echo the token there. The name, the code (an HTTP status, a JSON-RPC,
+ * OAuth or system code), the network code Node's fetch hides in `cause`, and the stack frames
+ * say what failed and where.
  */
 export function mcpErrorFields(err: unknown): LogFields {
-  if (err instanceof StreamableHTTPError || err instanceof McpError) {
-    return { errorName: err.constructor.name, errorCode: err.code };
-  }
-  if (err instanceof OAuthError) return { errorName: err.name, errorCode: err.errorCode };
-  if (err instanceof SyntaxError) return { errorName: err.name };
-  const causeCode = err instanceof Error ? (err.cause as { code?: unknown } | undefined)?.code : '';
+  if (!(err instanceof Error)) return { errorName: 'unknown' };
+  const { code, errorCode } = err as { code?: unknown; errorCode?: unknown };
+  const causeCode = (err.cause as { code?: unknown } | null | undefined)?.code;
   return {
-    ...errorFields(err),
-    ...(typeof causeCode === 'string' && causeCode ? { causeCode } : {}),
+    // Some SDK errors never set `name`.
+    errorName: err.name === 'Error' ? err.constructor.name : err.name,
+    errorCode: code ?? errorCode,
+    causeCode,
+    stack: framesOf(err),
   };
+}
+
+/** The stack after its first part, which repeats the message; nothing when it cannot be split. */
+function framesOf(err: Error): string | undefined {
+  const at = err.stack?.indexOf(err.message) ?? -1;
+  return at < 0 ? undefined : err.stack?.slice(at + err.message.length).trim();
 }
