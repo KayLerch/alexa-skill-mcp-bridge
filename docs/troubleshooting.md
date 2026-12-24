@@ -4,7 +4,7 @@
 
 The launch hit a cold runtime: provisioning the microVM plus MCP `initialize` took longer than `turn.budgetMs`. The runtime keeps warming up after the Lambda gives up, so the second launch within `runtime.idleTimeoutMinutes` should greet you. If every launch is cold:
 
-- Check the runtime logs (`/aws/bedrock-agentcore/...` in CloudWatch) for `warm-up failed`. The usual cause is an unreachable `mcp.url` from AWS (a tunnel that expired, a server on localhost).
+- Check the runtime logs (`/aws/bedrock-agentcore/...` in CloudWatch) for `warm-up failed`. The usual cause is an unreachable `mcp.url` from AWS (a tunnel that expired, a server on localhost). The line carries `causeCode` for a network error and `errorCode` for an answer from the server, such as the HTTP status; the server's own text is left out because it can repeat a token (D76).
 - Run `npm run chat -- --remote` and send a few turns; the second one should be fast.
 
 ## "Still working on it" loops

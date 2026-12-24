@@ -12,7 +12,7 @@ A bridge that lets a developer test an MCP server on a physical Alexa+ device as
 
 1. [README.md](README.md): what the bridge is, the three tracks, and the security section listing what must never reach a commit.
 2. [docs/architecture.md](docs/architecture.md): the turn story, elicitation parking, the state machine table, and what has been verified against live AWS.
-3. [docs/decisions.md](docs/decisions.md): every decision D1 to D75 with its rationale and the condition that would reverse it, plus the dated verification log. Read the relevant row before changing something that looks arbitrary; it usually is not.
+3. [docs/decisions.md](docs/decisions.md): every decision D1 to D76 with its rationale and the condition that would reverse it, plus the dated verification log. Read the relevant row before changing something that looks arbitrary; it usually is not.
 
 The code is the source of truth. Where a document disagrees with the code, the code wins and the document is the bug. [docs/history/](docs/history/) holds the original brief and execution plan, frozen and unmaintained: provenance, never instruction.
 
@@ -145,7 +145,7 @@ Documentation here is one surface, not a pile of pages: `README.md`, `docs/*.md`
 
 When you change a documented fact, do all three:
 
-1. **Sweep the other pages.** Grep the repo for the old value before you call the change done: a default, a port, a command, a field or env var name, a file path, a count ("D1 to D75"), a sentence the code speaks. Two pages that disagree are worse than one page that says nothing.
+1. **Sweep the other pages.** Grep the repo for the old value before you call the change done: a default, a port, a command, a field or env var name, a file path, a count ("D1 to D76"), a sentence the code speaks. Two pages that disagree are worse than one page that says nothing.
 2. **Check it against the code.** Every documented default, flag, env var, npm script, printed message and path must exist as written. Read the code; do not trust the sentence that was there before you.
 3. **Reconcile out loud.** If the code disagrees with the docs, the code wins and the doc is the bug — unless the code is what is wrong, in which case say so in your reply instead of quietly changing behavior to match a sentence. When it cannot be settled in the same change (it needs a deploy, a device, or the owner's call), flag it in your reply and leave a row in `docs/decisions.md` rather than an unmarked stale line.
 

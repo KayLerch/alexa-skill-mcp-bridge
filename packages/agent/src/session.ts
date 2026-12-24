@@ -34,6 +34,7 @@ import { renderPrompt } from './agent/prompt.js';
 import { QuestionQueue } from './elicitation/queue.js';
 import { isUnauthorized, resolveMcpAuth, type SecretResolver } from './mcp/auth.js';
 import { BridgeMcpClient, type McpToolDefinition } from './mcp/client.js';
+import { mcpErrorFields } from './mcp/errors.js';
 import { sigV4Fetch } from './mcp/gateway.js';
 import { TokenHolder } from './mcp/token.js';
 import type { MemoryAdapter } from './memory/store.js';
@@ -143,7 +144,7 @@ export class BridgeSession {
       (err: unknown) => {
         this.state = 'failed';
         this.warmupError = err instanceof Error ? err : new Error(String(err));
-        this.logger.error('warm-up failed', errorFields(err));
+        this.logger.error('warm-up failed', mcpErrorFields(err));
       },
     );
   }
@@ -247,7 +248,7 @@ export class BridgeSession {
         this.logger.warn('mcp server refused the account-linked token', { tool: name });
         return { kind: 'unauthorized' };
       }
-      this.logger.warn('direct tool call failed', { tool: name, ...errorFields(err) });
+      this.logger.warn('direct tool call failed', { tool: name, ...mcpErrorFields(err) });
       return { kind: 'failed' };
     }
   }

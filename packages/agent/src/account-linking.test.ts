@@ -38,6 +38,8 @@ let proxy: Server;
 let proxyUrl: string;
 let seen: Seen[] = [];
 let refuse: (seen: Seen) => boolean = () => false;
+/** Requests answered with a 500 whose body repeats the Authorization header. */
+let echo: (seen: Seen) => boolean = () => false;
 
 beforeAll(async () => {
   upstream = await startHotelsWeatherServer({ port: 0, log: () => undefined });
@@ -53,6 +55,10 @@ beforeAll(async () => {
       if (req.method === 'POST') seen.push(entry);
       if (refuse(entry)) {
         res.writeHead(401, { 'www-authenticate': 'Bearer' }).end('Unauthorized');
+        return;
+      }
+      if (echo(entry)) {
+        res.writeHead(500).end(`upstream refused ${entry.authorization}`);
         return;
       }
       const forward = httpRequest(
@@ -130,6 +136,7 @@ function harness(
 ) {
   seen = [];
   refuse = () => false;
+  echo = () => false;
   const lines: string[] = [];
   const logger = createLogger({ service: 'test' }, { level: 'debug', write: (l) => lines.push(l) });
   const config = parseConfig({
@@ -168,6 +175,30 @@ function lastCall(model: ScriptedModel): string {
 const toolCalls = () => seen.filter((s) => s.method === 'tools/call');
 
 describe('account-linked token', () => {
+  it('stays out of the log when the server echoes it in an error response (D76)', async () => {
+    const token = 'tok-echo-5b2d';
+    const failure = (lines: string[], msg: string) =>
+      lines.map((l) => JSON.parse(l) as Record<string, unknown>).find((l) => l.msg === msg);
+    const expected = { errorName: 'StreamableHTTPError', errorCode: 500 };
+
+    const warm = harness([]);
+    echo = () => true;
+    await warm.send({ type: 'warmup' }, token);
+    expect(await warm.session.ready({ actorId: 'a', locale: 'en-US' }, 5000)).toBe('failed');
+    expect(failure(warm.lines, 'warm-up failed')).toMatchObject(expected);
+
+    const calls = harness([weather('Berlin'), { text: 'That did not work.' }]);
+    await calls.send({ type: 'warmup' }, token);
+    expect(await calls.session.ready({ actorId: 'a', locale: 'en-US' }, 5000)).toBe('ready');
+    echo = (s) => s.method === 'tools/call';
+    await calls.send({ type: 'turn', utterance: { text: 'weather in Berlin' } }, token);
+    expect(failure(calls.lines, 'tool call failed')).toMatchObject(expected);
+    await calls.send({ type: 'tool', tool: 'get_weather', arguments: { city: 'Berlin' } }, token);
+    expect(failure(calls.lines, 'direct tool call failed')).toMatchObject(expected);
+
+    expect([...warm.lines, ...calls.lines].join('\n')).not.toContain(token);
+  });
+
   it('sends the current invocation’s token on every request, a refreshed one included', async () => {
     const { session, send, lines } = harness([
       weather('Berlin'),
